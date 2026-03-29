@@ -7,25 +7,31 @@ import static java.util.concurrent.StructuredTaskScope.open;
 
 public class RateLimitedAPIService {
 
+    private final Semaphore semaphore = new Semaphore(3);
+
     public List<String> fetchDataWithRateLimit() throws InterruptedException {
         var endpoints = List.of(
                 "api/users", "api/orders", "api/products",
                 "api/analytics", "api/reports", "api/logs"
         );
 
-        // Allow maximum 3 concurrent API calls
-        var rateLimitedJoiner = new RateLimitedJoiner<String>(3);
+        var joiner = new RateLimitedJoiner<String>();
 
-        try (var scope = open(rateLimitedJoiner)) {
+        try (var scope = open(joiner)) {
             for (String endpoint : endpoints) {
-                scope.fork(() -> callAPI(endpoint));                    // ①
+                scope.fork(() -> rateLimitedCall(endpoint));
             }
 
-            var results = scope.join();                                 // ②
+            return scope.join();
+        }
+    }
 
-            log("Completed " + results.size() +
-                    " API calls with rate limiting");
-            return results;
+    private String rateLimitedCall(String endpoint) throws InterruptedException {
+        semaphore.acquire();
+        try {
+            return callAPI(endpoint);
+        } finally {
+            semaphore.release();
         }
     }
 
@@ -41,6 +47,8 @@ public class RateLimitedAPIService {
         try {
             var results = service.fetchDataWithRateLimit();
             log("All results: " + results);
+        } catch (StructuredTaskScope.FailedException e) {
+            log("Task failed: " + e.getCause().getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log("Service interrupted");
