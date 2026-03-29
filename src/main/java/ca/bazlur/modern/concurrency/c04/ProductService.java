@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.StructuredTaskScope;
+import java.util.concurrent.StructuredTaskScope.Joiner;
 
 public class ProductService {
 
@@ -43,88 +45,104 @@ public class ProductService {
     public ProductInfo fetchProductInfo(Long productId) {
         log("Fetching product & reviews for id: " + productId);
 
-        try (var executorService = Executors.newVirtualThreadPerTaskExecutor()) { // ①
+        try (var scope = StructuredTaskScope.open(Joiner.awaitAllSuccessfulOrThrow())) {
+            StructuredTaskScope.Subtask<Product> productTask = scope.fork(() -> fetchProduct(productId));
+            StructuredTaskScope.Subtask<List<Review>> reviewsTask = scope.fork(() -> fetchReviews(productId));
 
-            Future<Product> productTask = executorService.submit(() -> fetchProduct(productId)); // ②
-            Future<List<Review>> reviewsTask = executorService.submit(() -> fetchReviews(productId)); // ③
+            scope.join();
 
-            Product product = productTask.get(); // ④
-            log("Product retrieved for id: " + productId);
-
-            List<Review> reviews = reviewsTask.get(); // ⑤
-            log("Reviews retrieved for id: " + productId);
-
-            log("All info fetched for id: " + productId);
-            return new ProductInfo(product, reviews); // ⑥
-
-        } catch (ExecutionException | InterruptedException e) { // ⑦
-            Throwable cause = e.getCause() != null ? e.getCause() : e;
-            log("Error processing product info for id: " +
-                    productId + ": " + cause.getMessage());
-
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-
+            return new ProductInfo(productTask.get(), reviewsTask.get());
+        } catch (InterruptedException | StructuredTaskScope.FailedException e) {
+            Thread.currentThread().interrupt();
             throw new ProductServiceException(
-                    "Fetch failed for id: " + productId, cause);
+                    "Fetch failed for id: " + productId, e);
         }
-    }
 
-    private Product fetchProduct(Long productId) {
-        log("Fetching product id: " + productId);
-        sleepForAWhile(Duration.ofSeconds(1)); // Simulate network call
-        return new Product(productId, "Sample Product",
-                "A great product description.");
+//        try (var executorService = Executors.newVirtualThreadPerTaskExecutor()) { // ①
+//
+//            Future<Product> productTask = executorService.submit(() -> fetchProduct(productId)); // ②
+//            Future<List<Review>> reviewsTask = executorService.submit(() -> fetchReviews(productId)); // ③
+//
+//            Product product = productTask.get(); // ④
+//            log("Product retrieved for id: " + productId);
+//
+//            List<Review> reviews = reviewsTask.get(); // ⑤
+//            log("Reviews retrieved for id: " + productId);
+//
+//            log("All info fetched for id: " + productId);
+//            return new ProductInfo(product, reviews); // ⑥
+//
+//        } catch (ExecutionException | InterruptedException e) { // ⑦
+//            Throwable cause = e.getCause() != null ? e.getCause() : e;
+//            log("Error processing product info for id: " +
+//                    productId + ": " + cause.getMessage());
+//
+//            if (e instanceof InterruptedException) {
+//                Thread.currentThread().interrupt();
+//            }
+//
+//            throw new ProductServiceException(
+//                    "Fetch failed for id: " + productId, cause);
+//        }
     }
 
 //    private Product fetchProduct(Long productId) {
 //        log("Fetching product id: " + productId);
-//        if (productId == 1L) {
+//        sleepForAWhile(Duration.ofSeconds(1)); // Simulate network call
+//        return new Product(productId, "Sample Product",
+//                "A great product description.");
+//    }
+
+    // 상품 조회는 product id가 1인 경우에만 5초 동안 대기하며 오래 걸리는 상황을 가정.
+    private Product fetchProduct(Long productId) {
+        log("Fetching product id: " + productId);
+        if (productId == 1L) {
+            throw new ProductServiceException("Product not Found");
 //            log("Product id: " + productId
 //                    + " - simulating long network call (5 seconds).");
 //            sleepForAWhile(Duration.ofSeconds(5));
 //            log("Product id: " + productId + " fetch complete.");
 //            return new Product(productId,
 //                    "Long-Fetched Product", "This product takes time to fetch.");
-//        }
-//
-//        log("Product id: " + productId +
-//                " - simulating standard network call (1 second).");
-//        sleepForAWhile(Duration.ofSeconds(1));
-//        log("Product id: " + productId + " fetch complete.");
-//        return new Product(productId, "Sample Product",
-//                "A great product description.");
-//    }
+        }
 
-    private List<Review> fetchReviews(Long productId) {
-        log("Fetching reviews for id: " + productId);
-        sleepForAWhile(Duration.ofSeconds(2)); // Simulate network call
-        return List.of(
-                new Review(1L, "Excellent!", 5, productId),
-                new Review(2L, "Good value.", 4, productId));
+        log("Product id: " + productId +
+                " - simulating standard network call (1 second).");
+        sleepForAWhile(Duration.ofSeconds(1));
+        log("Product id: " + productId + " fetch complete.");
+        return new Product(productId, "Sample Product",
+                "A great product description.");
     }
 
 //    private List<Review> fetchReviews(Long productId) {
 //        log("Fetching reviews for id: " + productId);
-//        if (productId == 1L) {
-//            log("Reviews for id: " + productId
-//                    + " - simulating quick failure after 1 second.");
-//            sleepForAWhile(Duration.ofSeconds(1));
-//            throw new ProductServiceException("Simulated failure " +
-//                    "fetching reviews for product " + productId);
-//        }
-//
-//        log("Reviews for id: " + productId
-//                + " - simulating network call (2 seconds).");
-//        sleepForAWhile(Duration.ofSeconds(2));
-//        List<Review> reviews = List.of(
+//        sleepForAWhile(Duration.ofSeconds(2)); // Simulate network call
+//        return List.of(
 //                new Review(1L, "Excellent!", 5, productId),
-//                new Review(2L, "Good value.", 4, productId)
-//        );
-//        log("Fetched reviews for id: " + productId);
-//        return reviews;
+//                new Review(2L, "Good value.", 4, productId));
 //    }
+
+    // 리뷰 조회는 product id가 1인 경우에만 1초 동안 대기하며 에외를 던지는 상황을 가정
+    private List<Review> fetchReviews(Long productId) {
+        log("Fetching reviews for id: " + productId);
+        if (productId == 1L) {
+            log("Reviews for id: " + productId
+                    + " - simulating quick failure after 1 second.");
+            sleepForAWhile(Duration.ofSeconds(1));
+            throw new ProductServiceException("Simulated failure " +
+                    "fetching reviews for product " + productId);
+        }
+
+        log("Reviews for id: " + productId
+                + " - simulating network call (2 seconds).");
+        sleepForAWhile(Duration.ofSeconds(2));
+        List<Review> reviews = List.of(
+                new Review(1L, "Excellent!", 5, productId),
+                new Review(2L, "Good value.", 4, productId)
+        );
+        log("Fetched reviews for id: " + productId);
+        return reviews;
+    }
 
     private void sleepForAWhile(Duration duration) {
         try {
