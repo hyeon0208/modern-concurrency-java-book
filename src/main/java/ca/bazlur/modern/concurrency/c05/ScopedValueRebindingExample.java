@@ -2,6 +2,7 @@ package ca.bazlur.modern.concurrency.c05;
 
 public class ScopedValueRebindingExample {
     private static final ScopedValue<String> USER_ROLE = ScopedValue.newInstance();
+    private static final ScopedValue<String> TEMP = ScopedValue.newInstance();
 
     public static void main(String[] args) {
         // Bind initial value in outer scope
@@ -10,8 +11,9 @@ public class ScopedValueRebindingExample {
             performTask();
 
             // Rebind in nested scope
-            ScopedValue.where(USER_ROLE, "Guest").run(() -> { //②
+            ScopedValue.where(USER_ROLE, "Guest").where(TEMP, "TempValue").run(() -> { //②
                 System.out.println("Inner scope: User role is " + USER_ROLE.get());
+                System.out.println("Inner scope: Temp value is " + TEMP.get());
                 performTask();
             }); //③
 
